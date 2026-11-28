@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wikisource Book Tracker</title>
+<!--
+  Wikisource book & page tracker – https://wikisource.toolforge.org/
+  Maintained by Manoj Karingamadathil (User:Manojk), Wiki Librarians Network.
+  Licence: MIT. Reads public data from the Wikisource, Meta-Wiki and Wikidata APIs in the browser.
+  Fonts come from fonts.wmcloud.org (Wikimedia's privacy-friendly font mirror), as Toolforge requires;
+  if it is unreachable the page falls back to system fonts.
+-->
+<link href="https://fonts.wmcloud.org/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a library's working ledger – calm, exact, readable.
+   IDEA: the Index page's coloured page grid, scaled up to a whole wiki.
+   PICTURE: page-quality stacked bars and the per-book page grid.
+   COLOUR and TYPE: ProofreadPage's own quality colours on white; Source Serif 4 + Inter.
+   LAYOUT: header with language picker, KPI row, charts, filter bar, sortable table, detail drawer. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#e8eef1);--sub:light-dark(#5b6670,#9fb0ba);
+  --panel:light-dark(#e3ecf0,#18252c);--rule:light-dark(#c9d5db,#2a3a43);--red:#e3120b;--slate:#2e6f8e;
+  --q0:#b8bec4;--q1:#f08a8a;--q2:#9a9cf0;--q3:#f2d23c;--q4:#5cc76a;--qm:light-dark(#f4f6f7,#22313a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+a{color:var(--slate)}
+h1,h2{font-family:"Source Serif 4",Georgia,serif;font-weight:600;line-height:1.1;margin:0;text-wrap:balance}
+h1{font-size:clamp(26px,3.4vw,40px)}h2{font-size:19px;margin-bottom:10px}
+.band{padding:22px max(4vw,16px)}
+.top{border-top:6px solid var(--red);display:flex;flex-wrap:wrap;gap:14px 24px;align-items:end;justify-content:space-between}
+.sub{color:var(--sub);font-size:13px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--rule);padding:0 max(4vw,16px)}
+.tabs button{border:0;background:none;padding:12px 14px;font:inherit;font-weight:600;color:var(--sub);cursor:pointer;border-bottom:3px solid transparent}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--red)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+input,select,button.b{font:inherit;font-size:15px;min-height:40px;padding:6px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
+button.b{cursor:pointer;background:var(--panel);font-weight:500}
+button.p{background:var(--slate);border-color:var(--slate);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule)}
+.kpi{background:var(--bg);padding:12px 14px}.kpi b{display:block;font:600 clamp(22px,3vw,30px)/1.1 "Source Serif 4",serif}
+.kpi span{color:var(--sub);font-size:13px}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;margin-top:18px}
+.card{background:var(--panel);padding:14px 16px;border-radius:4px}
+.row{display:grid;grid-template-columns:9.5em 1fr 4.2em;gap:8px;align-items:center;font-size:13px;margin:5px 0;cursor:pointer}
+.row .tr{height:16px;background:var(--qm);border-radius:2px;overflow:hidden}.row .tr i{display:block;height:100%}
+.row em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
+.row.on{font-weight:600}.row.on .tr{outline:2px solid var(--ink)}
+.stk{display:flex;height:22px;border-radius:3px;overflow:hidden;background:var(--qm)}.stk i{height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;margin-top:8px}.legend span::before{content:"";display:inline-block;width:10px;height:10px;margin-right:5px;background:var(--c);border-radius:2px;vertical-align:-1px}
+.hist{display:flex;align-items:end;gap:3px;height:120px;margin-top:4px}.hist div{flex:1;background:var(--slate);border-radius:2px 2px 0 0;position:relative}
+.hist div span{position:absolute;top:-17px;left:0;right:0;text-align:center;font-size:11px;color:var(--sub)}
+.hx{display:flex;gap:3px;font-size:10px;color:var(--sub)}.hx span{flex:1;text-align:center}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;font-size:12px;color:var(--sub);font-weight:600;border-bottom:2px solid var(--ink);padding:8px 6px;white-space:nowrap;cursor:pointer;user-select:none}
+th[data-dir=asc]::after{content:" ▲"}th[data-dir=desc]::after{content:" ▼"}
+td{border-bottom:1px solid var(--rule);padding:7px 6px;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tbody tr:hover{background:var(--panel)}
+.badge{display:inline-block;padding:1px 7px;border-radius:10px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--bgc,var(--qm));color:#111}
+.mini{display:flex;width:110px;height:10px;border-radius:2px;overflow:hidden;background:var(--qm);margin-top:4px}.mini i{height:100%}
+.log{font-size:12px;color:var(--sub);min-height:18px}
+.prog{height:4px;background:var(--qm);margin-top:6px}.prog i{display:block;height:100%;width:0;background:var(--red);transition:width .2s}
+dialog{border:0;padding:0;max-width:min(960px,96vw);width:100%;background:var(--bg);color:var(--ink);border-radius:6px;box-shadow:0 10px 40px #0006}
+dialog::backdrop{background:#0007}
+.dlg{padding:18px 20px;max-height:88vh;overflow:auto}
+.grid{display:flex;flex-wrap:wrap;gap:3px;margin-top:10px}.grid a{width:30px;height:30px;font-size:10px;display:grid;place-items:center;text-decoration:none;color:#111;border-radius:2px}
+.meta{display:grid;grid-template-columns:9em 1fr;gap:3px 10px;font-size:14px;margin-top:10px}.meta dt{color:var(--sub)}.meta dd{margin:0;overflow-wrap:anywhere}
+.pager{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
+[hidden]{display:none!important}
+.foot{border-top:1px solid var(--rule);color:var(--sub);font-size:13px;margin-top:20px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--sub);font-size:12px}.stack td:empty{display:none}.row{grid-template-columns:7em 1fr 3.6em}}
+@media(prefers-reduced-motion:reduce){.prog i{transition:none}}
+</style>
+</head>
+<body>
+<header class="band top">
+  <div>
+    <h1>Wikisource book &amp; page tracker</h1>
+    <div class="sub" id="wikiline">Pick a language edition to load its Index pages.</div>
+  </div>
+  <div class="ctl">
+    <label class="sub" for="lang">Wikisource</label>
+    <select id="lang"><option>Loading languages…</option></select>
+    <label class="sub" for="limit">Books</label>
+    <select id="limit"><option value="200">first 200</option><option value="500" selected>first 500</option><option value="2000">first 2,000</option><option value="0">all</option></select>
+    <input id="prefix" placeholder="Index prefix (optional)" size="16">
+    <button class="b p" id="load">Load</button>
+    <button class="b" id="stopall" disabled>Stop</button>
+  </div>
+</header>
+<div class="band" style="padding-top:0;padding-bottom:0"><div class="log" id="log"></div><div class="prog"><i id="bar"></i></div></div>
+
+<nav class="tabs" role="tablist">
+  <button role="tab" aria-selected="true" data-tab="books">Books</button>
+  <button role="tab" aria-selected="false" data-tab="langs">All languages</button>
+</nav>
+
+<main>
+<section id="tab-books" class="band">
+  <div class="kpis" id="kpis"></div>
+  <div class="charts">
+    <div class="card"><h2>Book status (Index progress)</h2><div id="ch-progress"></div><div class="sub">Click a bar to filter.</div></div>
+    <div class="card"><h2>Page status (scanned books)</h2><div id="ch-pages"></div></div>
+    <div class="card"><h2>Wikidata integration</h2><div id="ch-wd"></div><div class="sub">Click a bar to filter.</div></div>
+    <div class="card"><h2>Work remaining (scanned books)</h2><div id="ch-work"></div><div class="sub">Pages left to do, all scanned books combined. Click a bar to list the books that need it.</div></div>
+    <div class="card"><h2>Book completion</h2><div id="ch-hist"></div><div class="sub">Share of pages proofread or validated, per scanned book.</div></div>
+  </div>
+
+  <div class="ctl" style="margin:22px 0 10px">
+    <input id="q" type="search" placeholder="Search title, author, index, year…" style="flex:1 1 240px">
+    <select id="f-progress"><option value="">All book statuses</option></select>
+    <select id="f-wd"><option value="">All Wikidata states</option></select>
+    <select id="f-scan"><option value="">Scanned or not</option><option value="yes">Page status scanned</option><option value="no">Not scanned yet</option></select>
+    <select id="f-work"><option value="">Any work needed</option><option value="create">Has pages to create</option><option value="proof">Has pages to proofread</option><option value="validate">Has pages to validate</option><option value="complete">Fully validated</option></select>
+    <button class="b" id="scan">Scan page status (filtered)</button>
+    <button class="b p" id="scanall">Scan page status (all books)</button>
+    <label class="sub"><input type="checkbox" id="rescan" style="min-height:0"> re-scan already scanned</label>
+    <button class="b" id="csv">⬇ CSV (filtered)</button>
+  </div>
+  <div class="sub" id="count"></div>
+  <div class="scroll">
+  <table class="stack" id="tbl">
+    <thead><tr>
+      <th data-k="index">Index</th><th data-k="title">Title</th><th data-k="author">Author</th><th data-k="year">Year</th>
+      <th data-k="progress">Book status</th><th data-k="scanPages">Pages</th><th data-k="toCreate" title="Pages not created yet">To create</th><th data-k="toProof" title="Not proofread + problematic">To proofread</th><th data-k="toValidate" title="Proofread, waiting for validation">To validate</th><th data-k="validated">Validated</th><th data-k="done">Proofread %</th>
+      <th data-k="wdRank">Wikidata</th><th data-k="modified">Last edit</th>
+    </tr></thead>
+    <tbody></tbody>
+  </table>
+  </div>
+  <div class="pager"><button class="b" id="prev">‹ Prev</button><span id="pg" class="sub"></span><button class="b" id="next">Next ›</button></div>
+</section>
+
+<section id="tab-langs" class="band" hidden>
+  <div class="ctl" style="margin-bottom:10px">
+    <input id="lq" type="search" placeholder="Filter languages…" style="flex:1 1 220px">
+    <label class="sub"><input type="checkbox" id="lclosed" style="min-height:0"> show closed</label>
+    <button class="b" id="lstats">Load statistics for all</button>
+    <button class="b" id="lcsv">⬇ CSV</button>
+  </div>
+  <div class="sub" id="lcount"></div>
+  <div class="scroll">
+  <table class="stack" id="ltbl">
+    <thead><tr><th data-k="code">Code</th><th data-k="name">Language</th><th data-k="local">Local name</th><th data-k="url">Site</th>
+      <th data-k="articles">Content pages</th><th data-k="pages">All pages</th><th data-k="edits">Edits</th><th data-k="active">Active users</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+  </div>
+</section>
+</main>
+
+<footer class="band foot">
+  Maintained by <a href="https://ml.wikisource.org/wiki/User:Manojk" target="_blank" rel="noopener">Manoj Karingamadathil</a>, Wiki Librarians Network ·
+  Data from the Wikisource, Meta-Wiki and Wikidata APIs, read live in your browser · MIT licence
+</footer>
+
+<dialog id="dlg"><div class="dlg" id="dlgbody"></div></dialog>
+
+<script>
+{
+/* ───────────── constants ───────────── */
+const QUAL = [
+  {k:'q4',l:'Validated',c:'var(--q4)'},{k:'q3',l:'Proofread',c:'var(--q3)'},{k:'q2',l:'Problematic',c:'var(--q2)'},
+  {k:'q1',l:'Not proofread',c:'var(--q1)'},{k:'q0',l:'Without text',c:'var(--q0)'},{k:'missing',l:'Not created',c:'var(--qm)'}
+];
+const QCOL = {0:'var(--q0)',1:'var(--q1)',2:'var(--q2)',3:'var(--q3)',4:'var(--q4)'};
+const PROGRESS = {
+  T:{l:'Done (validated)',c:'#5cc76a'}, V:{l:'To be validated',c:'#f2d23c'}, C:{l:'To be proofread',c:'#f08a8a'},
+  MS:{l:'Ready for Match & Split',c:'#9a9cf0'}, OCR:{l:'Needs OCR',c:'#c7ccd1'}, L:{l:'Source file incorrect',c:'#d08b5b'},
+  X:{l:'Needs checking / pagelist',c:'#e9a3c9'}, '':{l:'Not set',c:'#e7ebee'}
+};
+const WD = [
+  {k:'p1957',l:'Index linked from Wikidata (P1957)',s:'P1957',c:'#5cc76a',r:4},
+  {k:'work',l:'Work page has Wikidata item',s:'Work item',c:'#8fd19a',r:3},
+  {k:'field',l:'QID in Index metadata only',s:'QID field',c:'#f2d23c',r:2},
+  {k:'none',l:'No Wikidata link found',s:'None',c:'#f08a8a',r:1},
+];
+const WDK = Object.fromEntries(WD.map(w=>[w.k,w]));
+const PER_PAGE = 100;
+// Wikimedia asks API clients to identify themselves; browsers can't set User-Agent, so this header is used instead.
+const UA = 'WikisourceTracker/1.0 (https://wikisource.toolforge.org/; User:Manojk, Wiki Librarians Network)';
+
+/* ───────────── state ───────────── */
+let wiki = null, books = [], langs = [];
+let filt = {q:'',progress:'',wd:'',scan:'',work:''}, sort = {k:'index',dir:'asc'}, page = 0;
+let abort = {stop:false}, busy = false;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => n == null ? '—' : Number(n).toLocaleString();
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const log = (m) => { $('log').textContent = m; };
+const setBar = f => { $('bar').style.width = Math.round(Math.max(0,Math.min(1,f))*100)+'%'; };
+const store = {
+  get(k){ try { return JSON.parse(localStorage.getItem(k)); } catch(_) { return null; } },
+  set(k,v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(_) {} }
+};
+
+/* ───────────── API helpers ───────────── */
+async function apiGet(base, params, tries = 3) {
+  const q = new URLSearchParams(Object.assign({format:'json', formatversion:2, origin:'*'}, params));
+  let err;
+  for (let a = 0; a < tries; a++) {
+    try {
+      const r = await fetch(base + '/w/api.php?' + q, {headers: {'Api-User-Agent': UA}});
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      if (j.error) throw new Error(j.error.code + ': ' + j.error.info);
+      return j;
+    } catch (e) { err = e; await sleep(1500 * (a + 1)); }
+  }
+  throw err;
+}
+async function* apiCont(base, params) {
+  let cont = {};
+  do {
+    if (abort.stop) return;
+    const j = await apiGet(base, Object.assign({}, params, cont));
+    yield j;
+    cont = j.continue || null;
+  } while (cont);
+}
+async function pool(items, n, fn) {
+  let i = 0;
+  const run = async () => { while (i < items.length && !abort.stop) { const k = i++; await fn(items[k], k); } };
+  await Promise.all(Array.from({length: Math.min(n, items.length)}, run));
+}
+
+/* ───────────── languages ───────────── */
+async function loadLangs() {
+  const j = await apiGet('https://meta.wikimedia.org', {action:'sitematrix', smtype:'language|special', smsiteprop:'url|dbname|code|sitename', smstate:'all'});
+  const m = j.sitematrix, out = [];
+  for (const [k, v] of Object.entries(m)) {
+    if (k === 'count' || k === 'specials') continue;
+    for (const s of v.site || []) if (s.code === 'wikisource')
+      out.push({code: v.code, name: v.name || v.code, local: v.localname || '', url: s.url, dbname: s.dbname, closed: !!s.closed});
+  }
+  for (const s of m.specials || []) if (s.dbname === 'sourceswiki')
+    out.push({code:'mul', name:'Multilingual Wikisource', local:'wikisource.org', url:s.url, dbname:s.dbname, closed:false});
+  out.sort((a,b) => a.code.localeCompare(b.code));
+  const cached = store.get('wsdash:langstats') || {};
+  out.forEach(l => Object.assign(l, cached[l.dbname] || {}));
+  return out;
+}
+function langOptions() {
+  const sel = $('lang');
+  sel.innerHTML = '<option value="">— choose —</option>' + langs.filter(l => !l.closed)
+    .map(l => `<option value="${esc(l.url)}">${esc(l.code)} · ${esc(l.local || l.name)}${l.local && l.local !== l.name ? ' (' + esc(l.name) + ')' : ''}</option>`).join('');
+  const hit = resolveLang(urlState().lang) || resolveLang(store.get('wsdash:lang')) || resolveLang('ml');
+  if (hit) sel.value = hit.url;
+}
+/* URL state: ?lang=ml&limit=500&prefix=A&q=…&tab=langs  (also #ml for short links) */
+function urlState() {
+  const p = new URLSearchParams(location.search), h = decodeURIComponent((location.hash || '').slice(1));
+  return {lang: p.get('lang') || p.get('wiki') || (h && h !== 'langs' ? h : ''), limit: p.get('limit'), prefix: p.get('prefix'),
+    q: p.get('q'), tab: p.get('tab') || (h === 'langs' ? 'langs' : '')};
+}
+// Accepts a code (ml, en, mul), a domain (ml.wikisource.org, wikisource.org) or a full URL
+function resolveLang(v) {
+  if (!v) return null;
+  v = String(v).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  if (v === 'wikisource.org' || v === 'www.wikisource.org' || v === 'sources' || v === 'sourceswiki') v = 'mul';
+  v = v.replace(/\.wikisource\.org$/, '');
+  return langs.find(l => !l.closed && (l.code === v || l.dbname === v || l.dbname === v.replace(/-/g, '_') + 'wikisource')) || null;
+}
+function writeUrl() {
+  const p = new URLSearchParams();
+  const l = langs.find(x => x.url === $('lang').value);
+  if (l) p.set('lang', l.code);
+  if ($('limit').value !== '500') p.set('limit', $('limit').value === '0' ? 'all' : $('limit').value);
+  if ($('prefix').value.trim()) p.set('prefix', $('prefix').value.trim());
+  if (filt.q) p.set('q', filt.q);
+  if (!$('tab-langs').hidden) p.set('tab', 'langs');
+  const s = p.toString();
+  history.replaceState(null, '', location.pathname + (s ? '?' + s : ''));
+}
+function applyUrl(autoload) {
+  const u = urlState();
+  if (u.limit) $('limit').value = u.limit === 'all' ? '0' : ([...$('limit').options].some(o => o.value === u.limit) ? u.limit : $('limit').value);
+  if (u.prefix != null) $('prefix').value = u.prefix;
+  if (u.q != null) { $('q').value = u.q; filt.q = u.q; }
+  if (u.tab === 'langs') showTab('langs');
+  const hit = resolveLang(u.lang);
+  if (u.lang && !hit) log(`Unknown Wikisource language “${u.lang}” in the URL. Choose one from the list.`);
+  if (hit) { $('lang').value = hit.url; if (autoload && wiki?.base !== hit.url) loadWiki(hit.url); }
+}
+function renderLangs() {
+  const q = $('lq').value.trim().toLowerCase(), closed = $('lclosed').checked;
+  const rows = langs.filter(l => (closed || !l.closed) && (!q || [l.code,l.name,l.local,l.url].join(' ').toLowerCase().includes(q)));
+  const lk = $('ltbl').dataset.k || 'code', ld = $('ltbl').dataset.dir || 'asc';
+  rows.sort((a,b) => cmp(a[lk], b[lk]) * (ld === 'asc' ? 1 : -1));
+  $('lcount').textContent = `${rows.length} Wikisource editions${closed ? '' : ' (open)'} · ${langs.filter(l=>!l.closed).length} open, ${langs.filter(l=>l.closed).length} closed`;
+  $('ltbl').querySelector('tbody').innerHTML = rows.map(l => `<tr>
+    <td>${esc(l.code)}${l.closed ? ' <span class="badge">closed</span>' : ''}</td><td>${esc(l.name)}</td><td>${esc(l.local)}</td>
+    <td><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.url.replace(/^https?:\/\//,''))}</a></td>
+    <td class="n">${fmt(l.articles)}</td><td class="n">${fmt(l.pages)}</td><td class="n">${fmt(l.edits)}</td><td class="n">${fmt(l.active)}</td>
+    <td>${l.closed ? '' : `<button class="b" data-open="${esc(l.url)}">Open</button>`}</td></tr>`).join('');
+  $('ltbl').querySelectorAll('th[data-k]').forEach(th => th.dataset.dir = th.dataset.k === lk ? ld : '');
+}
+async function loadLangStats() {
+  const open = langs.filter(l => !l.closed);
+  abort = {stop:false}; setBusy(true);
+  let done = 0;
+  const cache = store.get('wsdash:langstats') || {};
+  await pool(open, 6, async l => {
+    try {
+      const j = await apiGet(l.url, {action:'query', meta:'siteinfo', siprop:'statistics'}, 2);
+      const s = j.query.statistics;
+      Object.assign(l, {articles:s.articles, pages:s.pages, edits:s.edits, active:s.activeusers});
+      cache[l.dbname] = {articles:s.articles, pages:s.pages, edits:s.edits, active:s.activeusers};
+    } catch(_) {}
+    done++; setBar(done/open.length); log(`Statistics ${done}/${open.length}`);
+    if (done % 10 === 0) renderLangs();
+  });
+  store.set('wsdash:langstats', cache);
+  renderLangs(); setBusy(false); log('Language statistics loaded.');
+}
+
+/* ───────────── index metadata parsing ───────────── */
+function parseFields(text) {
+  text = String(text || '');
+  try {
+    const j = JSON.parse(text);
+    const f = j.fields || j;
+    if (f && typeof f === 'object') {
+      const o = {};
+      for (const [k, v] of Object.entries(f)) o[k.trim().toLowerCase()] = typeof v === 'object' && v ? (v.value ?? v.content ?? '') : v;
+      return o;
+    }
+  } catch(_) {}
+  const o = {}; let key = '', val = [];
+  const flush = () => { if (key) o[key.toLowerCase()] = val.join('\n').trim(); };
+  for (const line of text.split('\n')) {
+    const s = line.replace(/^\s+/, '');
+    const m = s.match(/^\|\s*([^=|{}\[\]]+?)\s*=(.*)$/);
+    if (m) { flush(); key = m[1]; val = [m[2]]; }
+    else if (key) val.push(line);
+  }
+  flush();
+  for (const k of Object.keys(o)) o[k] = o[k].replace(/\}\}\s*$/, '').trim();
+  return o;
+}
+const pick = (f, ...keys) => { for (const k of keys) if (f[k] != null && String(f[k]).trim() !== '') return String(f[k]); return ''; };
+function clean(s) {
+  return String(s || '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/\[\[(?:[^|\]]*\|)?([^\]]*)\]\]/g, '$1')
+    .replace(/\[https?:\/\/\S+\s+([^\]]+)\]/g, '$1')
+    .replace(/\{\{[^{}|]*\|([^{}]*)\}\}/g, '$1').replace(/\{\{[^{}]*\}\}/g, '')
+    .replace(/<[^>]+>/g, '').replace(/'{2,}/g, '').replace(/\s+/g, ' ').trim();
+}
+const firstLink = s => { const m = String(s || '').match(/\[\[\s*([^|\]#]+)/); return m ? m[1].trim() : ''; };
+const qidOf = s => { const m = String(s || '').match(/\b(Q[1-9]\d*)\b/); return m ? m[1] : ''; };
+function normProgress(v) {
+  const s = clean(v).toUpperCase();
+  return PROGRESS[s] ? s : (s ? 'OTHER:' + s : '');
+}
+const progressInfo = p => PROGRESS[p] || (p.startsWith('OTHER:') ? {l: p.slice(6), c:'#d5dbe0'} : PROGRESS['']);
+const fileKey = t => String(t).replace(/^[^:]*:/, '').replace(/_/g, ' ').trim().toLowerCase();
+
+function toBook(p) {
+  const rev = p.revisions?.[0] || {};
+  const content = rev.slots?.main?.content ?? rev.content ?? '';
+  const f = parseFields(content);
+  const titleRaw = pick(f, 'title', 'book title', 'work', 'name');
+  const wdField = pick(f, 'wikidata', 'wikidata item', 'item', 'wd');
+  return {
+    index: p.title, file: p.title.replace(/^[^:]*:/, ''), pageid: p.pageid, revid: rev.revid, modified: (rev.timestamp || '').slice(0, 10),
+    title: clean(titleRaw), workPage: firstLink(titleRaw), author: clean(pick(f, 'author')), translator: clean(pick(f, 'translator')),
+    editor: clean(pick(f, 'editor')), illustrator: clean(pick(f, 'illustrator')), publisher: clean(pick(f, 'publisher')),
+    place: clean(pick(f, 'address', 'place', 'city')), year: clean(pick(f, 'year', 'date')), language: clean(pick(f, 'language', 'lang')),
+    volume: clean(pick(f, 'volume')), source: clean(pick(f, 'source')), remarks: clean(pick(f, 'remarks', 'notes')),
+    progress: normProgress(pick(f, 'progress', 'status')),
+    qidField: qidOf(wdField), qidIndex: p.pageprops?.wikibase_item || '', qidWork: '', qidP1957: '',
+    filePages: null, scan: null
+  };
+}
+function wdState(b) {
+  if (b.qidP1957) return 'p1957';
+  if (b.qidWork || b.qidIndex) return 'work';
+  if (b.qidField) return 'field';
+  return 'none';
+}
+
+/* ───────────── loading a wiki ───────────── */
+async function loadWiki(base) {
+  abort = {stop:false}; setBusy(true); books = []; page = 0; render();
+  try {
+    log('Reading wiki configuration…'); setBar(0.02);
+    const si = await apiGet(base, {action:'query', meta:'siteinfo|proofreadinfo', siprop:'general|namespaces', piprop:'namespaces|qualitylevels'})
+      .catch(() => apiGet(base, {action:'query', meta:'siteinfo', siprop:'general|namespaces'}));
+    const ns = si.query.namespaces, pr = si.query.proofreadnamespaces;
+    const byCanon = c => Object.values(ns).find(n => n.canonical === c);
+    const idx = pr?.index?.id ?? byCanon('Index')?.id, pg = pr?.page?.id ?? byCanon('Page')?.id;
+    if (idx == null) throw new Error('This wiki has no Index namespace (ProofreadPage not installed).');
+    wiki = {base, domain: base.replace(/^https?:\/\//, ''), lang: si.query.general.lang, name: si.query.general.sitename,
+      indexNs: idx, pageNs: pg, indexName: ns[idx]?.name || 'Index', pageName: ns[pg]?.name || 'Page'};
+    $('wikiline').innerHTML = `${esc(wiki.name)} · <a href="${esc(base)}" target="_blank" rel="noopener">${esc(wiki.domain)}</a> · Index ns ${idx} (${esc(wiki.indexName)}), Page ns ${pg} (${esc(wiki.pageName)})`;
+    const code = langs.find(l => l.url === base)?.code; if (code) store.set('wsdash:lang', code);
+    writeUrl();
+
+    const limit = +$('limit').value || Infinity, prefix = $('prefix').value.trim();
+    const params = {action:'query', generator:'allpages', gapnamespace:idx, gaplimit:50, prop:'revisions|pageprops', rvprop:'ids|timestamp|content', rvslots:'main', ppprop:'wikibase_item'};
+    if (prefix) params.gapprefix = prefix;
+    for await (const j of apiCont(base, params)) {
+      for (const p of j.query?.pages || []) if (p.revisions && !books.some(b => b.pageid === p.pageid)) books.push(toBook(p));
+      log(`Loaded ${books.length} Index pages…`); setBar(Math.min(0.6, books.length / (isFinite(limit) ? limit : books.length + 500) * 0.6));
+      if (books.length >= limit) break;
+      if (books.length % 200 < 50) render();
+    }
+    if (isFinite(limit)) books = books.slice(0, limit);
+    restoreScans();
+    render();
+
+    log('Reading scan page counts…'); setBar(0.65);
+    await batch(books, 50, async grp => {
+      const j = await apiGet(base, {action:'query', titles: grp.map(b => 'File:' + b.file).join('|'), prop:'imageinfo', iiprop:'size'});
+      const map = new Map((j.query?.pages || []).map(p => [fileKey(p.title), p.imageinfo?.[0]?.pagecount ?? null]));
+      for (const n of j.query?.normalized || []) map.set(fileKey(n.from), map.get(fileKey(n.to)));
+      grp.forEach(b => { b.filePages = map.get(fileKey('File:' + b.file)) ?? b.filePages; });
+    });
+    setBar(0.75); render();
+
+    log('Checking Wikidata items of work pages…');
+    const withWork = books.filter(b => b.workPage);
+    await batch(withWork, 50, async grp => {
+      const j = await apiGet(base, {action:'query', titles: grp.map(b => b.workPage).join('|'), prop:'pageprops', ppprop:'wikibase_item', redirects:1});
+      const q = j.query || {}, map = new Map();
+      (q.pages || []).forEach(p => map.set(p.title, p.pageprops?.wikibase_item || ''));
+      const alias = new Map(); [...(q.normalized || []), ...(q.redirects || [])].forEach(n => alias.set(n.from, n.to));
+      grp.forEach(b => { let t = b.workPage; for (let i = 0; i < 3 && alias.has(t); i++) t = alias.get(t); b.qidWork = map.get(t) || ''; });
+    });
+    setBar(0.85); render();
+
+    log('Querying Wikidata for P1957 (Wikisource index page URL)…');
+    try {
+      const sparql = `SELECT ?item ?url WHERE { ?item wdt:P1957 ?url . FILTER(CONTAINS(STR(?url), "//${wiki.domain}/")) }`;
+      const r = await fetch('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(sparql), {headers:{Accept:'application/sparql-results+json', 'Api-User-Agent': UA}});
+      const j = await r.json(), map = new Map();
+      for (const row of j.results.bindings) {
+        let u = row.url.value; try { u = decodeURIComponent(u); } catch(_) {}
+        const t = u.replace(/^.*?\/wiki\//, '').split(/[?#]/)[0];
+        map.set(fileKey(t), row.item.value.replace(/^.*\//, ''));
+      }
+      books.forEach(b => { b.qidP1957 = map.get(fileKey(b.index)) || ''; });
+      wiki.p1957Total = map.size;
+    } catch (e) { log('Wikidata query failed: ' + e.message); await sleep(1500); }
+    books.forEach(b => { b.wd = wdState(b); b.wdRank = WDK[b.wd].r; });
+    setBar(1); render();
+    log(`${books.length} books loaded from ${wiki.domain}. Use “Scan page status” to count Page-namespace statuses.`);
+  } catch (e) { log('Error: ' + e.message); }
+  setBusy(false);
+}
+async function batch(arr, n, fn) {
+  const groups = []; for (let i = 0; i < arr.length; i += n) groups.push(arr.slice(i, i + n));
+  await pool(groups, 3, async g => { try { await fn(g); } catch(_) {} });
+}
+
+/* ───────────── page status scan ───────────── */
+function emptyScan() { return {q0:0,q1:0,q2:0,q3:0,q4:0,missing:0,total:0,pages:[]}; }
+async function scanBook(b) {
+  const s = emptyScan(), seen = new Set();
+  const add = p => {
+    if (seen.has(p.title)) return; seen.add(p.title);
+    const num = +((p.title.match(/\/(\d+)$/) || [])[1]) || null;
+    let q = null;
+    if (p.missing) s.missing++;
+    else { q = typeof p.proofread?.quality === 'number' ? p.proofread.quality : 1; s['q' + q]++; }
+    s.pages.push([num, q, p.title]);
+  };
+  try {
+    for await (const j of apiCont(wiki.base, {action:'query', generator:'proofreadpagesinindex', gprppiititle:b.index, prop:'proofread'}))
+      (j.query?.pages || []).forEach(add);
+  } catch (_) {}
+  if (!seen.size) {
+    for await (const j of apiCont(wiki.base, {action:'query', generator:'allpages', gapnamespace:wiki.pageNs, gapprefix:b.file + '/', gaplimit:'max', prop:'proofread'}))
+      (j.query?.pages || []).forEach(add);
+    if (b.filePages) s.missing += Math.max(0, b.filePages - seen.size);
+  }
+  s.total = s.q0 + s.q1 + s.q2 + s.q3 + s.q4 + s.missing;
+  s.pages.sort((a, c) => (a[0] ?? 0) - (c[0] ?? 0));
+  s.at = new Date().toISOString().slice(0, 10);
+  b.scan = s; derive(b);
+  const all = store.get('wsdash:scan:' + wiki.domain) || {};
+  all[b.index] = Object.assign({revid: b.revid}, s, {pages: undefined});
+  store.set('wsdash:scan:' + wiki.domain, all);
+}
+function restoreScans() {
+  const all = store.get('wsdash:scan:' + wiki.domain) || {};
+  books.forEach(b => { const s = all[b.index]; if (s) { b.scan = Object.assign(emptyScan(), s, {pages: null}); derive(b); } });
+}
+// Work needed per book: create = not created; proofread = not proofread + problematic; validate = proofread (level 3)
+function derive(b) {
+  const s = b.scan;
+  b.scanPages = s.total; b.done = s.total ? (s.q3 + s.q4) / s.total : 0;
+  b.toCreate = s.missing; b.toProof = s.q1 + s.q2; b.toValidate = s.q3; b.validated = s.q4;
+}
+const WORK = [
+  {k:'create', l:'Pages to create', c:'#c7ccd1', f: b => b.toCreate > 0, n: b => b.toCreate},
+  {k:'proof', l:'Pages to proofread', c:'var(--q1)', f: b => b.toProof > 0, n: b => b.toProof},
+  {k:'validate', l:'Pages to validate', c:'var(--q3)', f: b => b.toValidate > 0, n: b => b.toValidate},
+  {k:'complete', l:'Books fully validated', c:'var(--q4)', f: b => b.scanPages > 0 && b.validated + b.scan.q0 === b.scanPages, n: () => 1},
+];
+const WORKK = Object.fromEntries(WORK.map(w => [w.k, w]));
+async function scanMany(list) {
+  abort = {stop:false}; setBusy(true);
+  let done = 0;
+  await pool(list, 3, async b => {
+    try { await scanBook(b); } catch (e) {}
+    done++; setBar(done / list.length); log(`Scanned ${done}/${list.length}: ${b.index}`);
+    if (done % 10 === 0) render();
+  });
+  render(); setBusy(false); log(`Page status scanned for ${done} books.`);
+}
+
+/* ───────────── filtering, sorting, rendering ───────────── */
+function cmp(a, b) {
+  if (a == null || a === '') return 1; if (b == null || b === '') return -1;
+  return typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), undefined, {numeric:true});
+}
+function filtered() {
+  const q = filt.q.toLowerCase();
+  const rows = books.filter(b =>
+    (!q || [b.index, b.title, b.author, b.year, b.publisher, b.translator].join(' ').toLowerCase().includes(q)) &&
+    (!filt.progress || b.progress === filt.progress) && (!filt.wd || b.wd === filt.wd) &&
+    (!filt.scan || (filt.scan === 'yes') === !!b.scan) &&
+    (!filt.work || (b.scan && WORKK[filt.work].f(b))));
+  const d = sort.dir === 'asc' ? 1 : -1;
+  return rows.sort((a, b) => {
+    const k = sort.k;
+    const va = k === 'scanPages' ? (a.scanPages ?? a.filePages) : k === 'progress' ? progressInfo(a.progress).l : a[k];
+    const vb = k === 'scanPages' ? (b.scanPages ?? b.filePages) : k === 'progress' ? progressInfo(b.progress).l : b[k];
+    if (va == null || va === '') return 1; if (vb == null || vb === '') return -1;
+    return cmp(va, vb) * d;
+  });
+}
+const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 + '%' : '—';
+function barRows(items, total, key, onKey) {
+  return items.map(it => `<div class="row${onKey === it.k ? ' on' : ''}" data-f="${key}" data-v="${esc(it.k)}" title="${esc(it.l)}">
+    <span>${esc(it.s || it.l)}</span><div class="tr"><i style="width:${total ? it.n / total * 100 : 0}%;background:${it.c}"></i></div><em>${fmt(it.n)}</em></div>`).join('');
+}
+function render() {
+  const rows = filtered(), scanned = books.filter(b => b.scan);
+  const agg = emptyScan(); scanned.forEach(b => QUAL.forEach(q => agg[q.k] += b.scan[q.k] || 0));
+  const aggT = QUAL.reduce((s, q) => s + agg[q.k], 0);
+  const linked = books.filter(b => b.wd && b.wd !== 'none').length;
+  const filePages = books.reduce((s, b) => s + (b.filePages || 0), 0);
+  $('kpis').innerHTML = [
+    [fmt(books.length), 'books (Index pages) loaded'],
+    [fmt(filePages), 'scan pages in their files'],
+    [fmt(books.filter(b => b.progress === 'T').length), 'books done (validated)'],
+    [`${fmt(scanned.length)}`, 'books with page status scanned'],
+    [pct(agg.q3 + agg.q4, aggT), 'pages proofread or validated (scanned)'],
+    [pct(linked, books.length), 'books with a Wikidata link'],
+  ].map(([b, s]) => `<div class="kpi"><b>${b}</b><span>${s}</span></div>`).join('');
+
+  const pc = {}; books.forEach(b => pc[b.progress] = (pc[b.progress] || 0) + 1);
+  const pitems = Object.keys(pc).map(k => ({k, l: progressInfo(k).l, c: progressInfo(k).c, n: pc[k]})).sort((a, b) => b.n - a.n);
+  $('ch-progress').innerHTML = books.length ? barRows(pitems, books.length, 'progress', filt.progress) : '<div class="sub">No books loaded.</div>';
+
+  $('ch-pages').innerHTML = aggT ? `<div class="stk">${QUAL.map(q => agg[q.k] ? `<i style="width:${agg[q.k] / aggT * 100}%;background:${q.c}" title="${q.l}: ${fmt(agg[q.k])}"></i>` : '').join('')}</div>
+    ${barRows(QUAL.map(q => ({k: q.k, l: q.l, c: q.c, n: agg[q.k]})), aggT, '', null)}
+    <div class="sub">${fmt(aggT)} pages across ${fmt(scanned.length)} books.</div>`
+    : '<div class="sub">Scan page status to see Page-namespace statuses (Not proofread, Proofread, Validated…).</div>';
+
+  const wc = {}; books.forEach(b => b.wd && (wc[b.wd] = (wc[b.wd] || 0) + 1));
+  $('ch-wd').innerHTML = books.some(b => b.wd) ? barRows(WD.map(w => ({k: w.k, l: w.l, s: w.s, c: w.c, n: wc[w.k] || 0})), books.length, 'wd', filt.wd)
+    + (wiki?.p1957Total != null ? `<div class="sub">${fmt(wiki.p1957Total)} Wikidata items point to Index pages on ${esc(wiki.domain)}.</div>` : '')
+    : '<div class="sub">Loads after the book list.</div>';
+
+  const witems = WORK.map(w => {
+    const hit = scanned.filter(w.f);
+    return {k: w.k, l: w.l, c: w.c, n: hit.reduce((s, b) => s + w.n(b), 0), books: hit.length};
+  });
+  $('ch-work').innerHTML = scanned.length ? witems.map(it => `<div class="row${filt.work === it.k ? ' on' : ''}" data-f="work" data-v="${it.k}">
+      <span>${esc(it.l)}</span><div class="tr"><i style="width:${it.k === 'complete' ? it.n / scanned.length * 100 : aggT ? it.n / aggT * 100 : 0}%;background:${it.c}"></i></div>
+      <em>${fmt(it.n)}</em></div><div class="sub" style="margin:-3px 0 6px">${it.k === 'complete' ? `of ${fmt(scanned.length)} scanned books` : `in ${fmt(it.books)} books`}</div>`).join('')
+    : '<div class="sub">Scan page status to see how many pages are left to create, proofread and validate.</div>';
+
+  const bins = Array(10).fill(0); scanned.forEach(b => bins[Math.min(9, Math.floor(b.done * 10))]++);
+  const mx = Math.max(1, ...bins);
+  $('ch-hist').innerHTML = scanned.length ? `<div class="hist">${bins.map(n => `<div style="height:${n / mx * 100}%" title="${n} books"><span>${n || ''}</span></div>`).join('')}</div>
+    <div class="hx">${bins.map((_, i) => `<span>${i * 10}${i === 9 ? '+' : ''}</span>`).join('')}</div>` : '<div class="sub">No scanned books yet.</div>';
+
+  const pages = Math.max(1, Math.ceil(rows.length / PER_PAGE)); page = Math.min(page, pages - 1);
+  $('count').textContent = `${fmt(rows.length)} of ${fmt(books.length)} books shown`;
+  $('pg').textContent = `Page ${page + 1} of ${pages}`;
+  $('prev').disabled = page === 0; $('next').disabled = page >= pages - 1;
+  const wl = t => wiki ? `${wiki.base}/wiki/${encodeURIComponent(t.replace(/ /g, '_'))}` : '#';
+  $('tbl').querySelector('tbody').innerHTML = rows.slice(page * PER_PAGE, (page + 1) * PER_PAGE).map(b => {
+    const pi = progressInfo(b.progress), s = b.scan, w = b.wd ? WDK[b.wd] : null;
+    const qid = b.qidP1957 || b.qidWork || b.qidIndex || b.qidField;
+    const mini = s && s.total ? `<div class="mini">${QUAL.map(q => s[q.k] ? `<i style="width:${s[q.k] / s.total * 100}%;background:${q.c}"></i>` : '').join('')}</div>` : '';
+    return `<tr>
+      <td><a href="${esc(wl(b.index))}" target="_blank" rel="noopener">${esc(b.file)}</a></td>
+      <td><a href="#" data-book="${esc(b.index)}">${esc(b.title || '(no title)')}</a></td>
+      <td>${esc(b.author)}</td><td>${esc(b.year)}</td>
+      <td><span class="badge" style="--bgc:${pi.c}">${esc(pi.l)}</span></td>
+      <td class="n">${fmt(s ? s.total : b.filePages)}${mini}</td>
+      <td class="n">${s ? fmt(b.toCreate) : ''}</td><td class="n">${s ? fmt(b.toProof) : ''}</td>
+      <td class="n">${s ? fmt(b.toValidate) : ''}</td><td class="n">${s ? fmt(b.validated) : ''}</td>
+      <td class="n">${s ? pct(s.q3 + s.q4, s.total) : `<button class="b" data-scan="${esc(b.index)}" style="min-height:30px;padding:2px 8px;font-size:12px">Scan</button>`}</td>
+      <td>${w ? `<span class="badge" style="--bgc:${w.c}" title="${esc(w.l)}">${esc(w.s)}</span>` : '…'} ${qid ? `<a href="https://www.wikidata.org/wiki/${esc(qid)}" target="_blank" rel="noopener">${esc(qid)}</a>` : ''}</td>
+      <td class="n">${esc(b.modified)}</td></tr>`;
+  }).join('');
+  $('tbl').querySelectorAll('th[data-k]').forEach(th => th.dataset.dir = th.dataset.k === sort.k ? sort.dir : '');
+  const ps = $('f-progress'), cur = ps.value;
+  ps.innerHTML = '<option value="">All book statuses</option>' + pitems.map(i => `<option value="${esc(i.k)}">${esc(i.l)} (${i.n})</option>`).join('');
+  ps.value = filt.progress || cur;
+  $('f-work').value = filt.work;
+  $('f-wd').innerHTML = '<option value="">All Wikidata states</option>' + WD.map(w => `<option value="${w.k}">${esc(w.l)} (${wc[w.k] || 0})</option>`).join('');
+  $('f-wd').value = filt.wd;
+}
+
+/* ───────────── book detail ───────────── */
+async function openBook(title) {
+  const b = books.find(x => x.index === title); if (!b) return;
+  const dlg = $('dlg'), body = $('dlgbody');
+  const draw = () => {
+    const pi = progressInfo(b.progress), s = b.scan;
+    const wl = t => `${wiki.base}/wiki/${encodeURIComponent(t.replace(/ /g, '_'))}`;
+    const meta = [['Index', `<a href="${esc(wl(b.index))}" target="_blank" rel="noopener">${esc(b.index)}</a>`],
+      ['Work page', b.workPage ? `<a href="${esc(wl(b.workPage))}" target="_blank" rel="noopener">${esc(b.workPage)}</a>` : '—'],
+      ['Author', esc(b.author)], ['Translator', esc(b.translator)], ['Editor', esc(b.editor)], ['Publisher', esc(b.publisher)],
+      ['Place', esc(b.place)], ['Year', esc(b.year)], ['Language', esc(b.language)], ['Volume', esc(b.volume)], ['Source', esc(b.source)],
+      ['Book status', `<span class="badge" style="--bgc:${pi.c}">${esc(pi.l)}</span>`],
+      ['Wikidata', WD.filter(w => w.k !== 'none').map(w => {
+        const q = w.k === 'p1957' ? b.qidP1957 : w.k === 'work' ? (b.qidWork || b.qidIndex) : b.qidField;
+        return `${q ? '✔' : '✘'} ${esc(w.l.replace(' only', ''))}${q ? ` – <a href="https://www.wikidata.org/wiki/${esc(q)}" target="_blank" rel="noopener">${esc(q)}</a>` : ''}`;
+      }).join('<br>')],
+      ['Remarks', esc(b.remarks)]].filter(r => r[1]);
+    body.innerHTML = `<div style="display:flex;justify-content:space-between;gap:10px;align-items:start"><h2>${esc(b.title || b.file)}</h2>
+      <button class="b" id="dclose" aria-label="Close">✕</button></div>
+      <dl class="meta">${meta.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+      <h2 style="margin-top:18px">Page status</h2>
+      ${s ? `<div class="stk">${QUAL.map(q => s[q.k] ? `<i style="width:${s[q.k] / s.total * 100}%;background:${q.c}"></i>` : '').join('')}</div>
+        <div class="legend">${QUAL.map(q => `<span style="--c:${q.c}">${q.l} ${fmt(s[q.k])}</span>`).join('')}</div>
+        <div class="sub">${fmt(s.total)} pages · ${pct(s.q3 + s.q4, s.total)} proofread or validated · scanned ${esc(s.at || '')}</div>
+        ${s.pages ? `<div class="grid">${s.pages.map(([n, q, t]) => `<a href="${esc(wl(t) + (q == null ? '?action=edit' : ''))}" target="_blank" rel="noopener" style="background:${q == null ? 'var(--qm)' : QCOL[q]};${q == null ? 'outline:1px dashed var(--rule)' : ''}" title="${esc(t)}">${n ?? '?'}</a>`).join('')}</div>`
+          : '<div class="sub">Loading page grid…</div>'}`
+        : '<div class="sub">Scanning pages…</div>'}`;
+    $('dclose').onclick = () => dlg.close();
+  };
+  draw(); if (!dlg.open) dlg.showModal();
+  if (!b.scan || !b.scan.pages) { try { await scanBook(b); } catch (e) {} draw(); render(); }
+}
+
+/* ───────────── CSV ───────────── */
+function csvCell(v) { v = v == null ? '' : String(v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+function download(name, rows) {
+  const txt = '﻿' + rows.map(r => r.map(csvCell).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([txt], {type: 'text/csv;charset=utf-8'}));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+function exportBooks() {
+  if (!books.length) return log('Load a wiki first.');
+  const now = new Date(), stamp = now.toISOString().slice(0, 10), at = now.toISOString();
+  const head = ['download_date', 'wiki', 'index_page', 'index_url', 'file', 'title', 'work_page', 'author', 'translator', 'editor', 'illustrator',
+    'publisher', 'place', 'year', 'language', 'volume', 'source', 'book_status_code', 'book_status', 'file_page_count',
+    'pages_total', 'without_text', 'not_proofread', 'problematic', 'proofread', 'validated', 'not_created', 'to_create', 'to_proofread', 'to_validate', 'proofread_or_validated_pct', 'page_scan_date',
+    'wikidata_status', 'wikidata_p1957_item', 'wikidata_work_item', 'wikidata_index_item', 'wikidata_field_qid', 'last_edit', 'revision_id'];
+  const rows = filtered().map(b => {
+    const s = b.scan || {};
+    return [at, wiki.domain, b.index, `${wiki.base}/wiki/${b.index.replace(/ /g, '_')}`, b.file, b.title, b.workPage, b.author, b.translator, b.editor, b.illustrator,
+      b.publisher, b.place, b.year, b.language, b.volume, b.source, b.progress.replace(/^OTHER:/, ''), progressInfo(b.progress).l, b.filePages,
+      s.total, s.q0, s.q1, s.q2, s.q3, s.q4, s.missing, b.toCreate, b.toProof, b.toValidate, s.total ? Math.round((s.q3 + s.q4) / s.total * 1000) / 10 : '', s.at,
+      b.wd ? WDK[b.wd].l : '', b.qidP1957, b.qidWork, b.qidIndex, b.qidField, b.modified, b.revid];
+  });
+  download(`${wiki.domain}-index-metadata-${stamp}.csv`, [head, ...rows]);
+  log(`Downloaded ${rows.length} rows (${stamp}).`);
+}
+function exportLangs() {
+  const now = new Date(), at = now.toISOString();
+  download(`wikisource-languages-${at.slice(0, 10)}.csv`, [['download_date', 'code', 'language', 'local_name', 'url', 'dbname', 'closed', 'content_pages', 'all_pages', 'edits', 'active_users'],
+    ...langs.map(l => [at, l.code, l.name, l.local, l.url, l.dbname, l.closed, l.articles, l.pages, l.edits, l.active])]);
+}
+
+/* ───────────── wiring ───────────── */
+function setBusy(v) { busy = v; $('load').disabled = v; $('scan').disabled = v; $('scanall').disabled = v; $('lstats').disabled = v; $('stopall').disabled = !v; if (!v) setTimeout(() => setBar(0), 800); }
+$('load').onclick = () => { const u = $('lang').value; if (!u) return log('Choose a Wikisource language first.'); loadWiki(u); };
+$('stopall').onclick = () => { abort.stop = true; log('Stopping…'); };
+const scanList = src => { const re = $('rescan').checked; return src.filter(b => re || !b.scan); };
+$('scan').onclick = () => {
+  const list = scanList(filtered());
+  if (!list.length) return log('All filtered books are already scanned. Tick “re-scan” to refresh them.');
+  scanMany(list);
+};
+$('scanall').onclick = () => {
+  if (!books.length) return log('Load a wiki first.');
+  const list = scanList(books);
+  if (!list.length) return log('All books are already scanned. Tick “re-scan” to refresh them.');
+  log(`Scanning ${list.length} books – about ${Math.ceil(list.length / 3 * 1.2 / 60)} min. Press Stop to pause; finished books are kept.`);
+  scanMany(list);
+};
+$('f-work').onchange = e => { filt.work = e.target.value; page = 0; render(); };
+$('csv').onclick = exportBooks;
+$('lcsv').onclick = exportLangs;
+$('lstats').onclick = loadLangStats;
+$('q').oninput = e => { filt.q = e.target.value.trim(); page = 0; render(); if (wiki) writeUrl(); };
+$('lang').onchange = () => { if ($('lang').value && !busy) loadWiki($('lang').value); };
+window.addEventListener('popstate', () => applyUrl(true));
+window.addEventListener('hashchange', () => applyUrl(true));
+$('f-progress').onchange = e => { filt.progress = e.target.value; page = 0; render(); };
+$('f-wd').onchange = e => { filt.wd = e.target.value; page = 0; render(); };
+$('f-scan').onchange = e => { filt.scan = e.target.value; page = 0; render(); };
+$('prev').onclick = () => { page--; render(); };
+$('next').onclick = () => { page++; render(); };
+$('tbl').querySelector('thead').onclick = e => {
+  const k = e.target.closest('th')?.dataset.k; if (!k) return;
+  sort = {k, dir: sort.k === k && sort.dir === 'asc' ? 'desc' : 'asc'}; render();
+};
+$('ltbl').querySelector('thead').onclick = e => {
+  const k = e.target.closest('th')?.dataset.k; if (!k) return;
+  const t = $('ltbl'); t.dataset.dir = t.dataset.k === k && t.dataset.dir === 'asc' ? 'desc' : 'asc'; t.dataset.k = k; renderLangs();
+};
+document.body.addEventListener('click', e => {
+  const r = e.target.closest('.row[data-f]');
+  if (r && r.dataset.f) { const f = r.dataset.f; filt[f] = filt[f] === r.dataset.v ? '' : r.dataset.v; page = 0; render(); return; }
+  const bk = e.target.closest('[data-book]'); if (bk) { e.preventDefault(); openBook(bk.dataset.book); return; }
+  const sc = e.target.closest('[data-scan]'); if (sc) { const b = books.find(x => x.index === sc.dataset.scan); if (b && !busy) scanMany([b]); return; }
+  const op = e.target.closest('[data-open]'); if (op) { $('lang').value = op.dataset.open; showTab('books'); loadWiki(op.dataset.open); }
+});
+$('dlg').addEventListener('click', e => { if (e.target === $('dlg')) $('dlg').close(); });
+$('lq').oninput = renderLangs; $('lclosed').onchange = renderLangs;
+function showTab(t) {
+  document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
+  $('tab-books').hidden = t !== 'books'; $('tab-langs').hidden = t !== 'langs';
+  if (langs.length) writeUrl();
+}
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+
+render();
+loadLangs().then(l => {
+    langs = l; langOptions(); renderLangs();
+    log(`${langs.filter(x => !x.closed).length} open Wikisource editions found. Choose one and press Load.`);
+    applyUrl(!!urlState().lang);   // ?lang=xx (or #xx) loads that wiki straight away
+  })
+  .catch(e => log('Could not load the language list from Meta-Wiki: ' + e.message));
+}
+</script>
+</body>
+</html>
